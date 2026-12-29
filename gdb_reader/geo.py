@@ -3,7 +3,7 @@
 import csv
 import json
 import sqlite3
-from contextlib import closing
+from contextlib import closing, contextmanager
 from math import isfinite
 from pathlib import Path
 from struct import pack
@@ -12,7 +12,6 @@ from xml.etree import ElementTree as ET
 import numpy as np
 
 from .crs import CrsInfo
-from .exceptions import UnsupportedGdbFeatureError
 
 _LINE_FIELDS = {
     "line": "TEXT", "symbol": "INTEGER", "number": "INTEGER", "line_type": "INTEGER",
@@ -52,6 +51,10 @@ def _check_axis(catalog, name):
         raise ValueError(f"Coordinate channel {name!r} must be scalar and numeric")
 
 
+class _CoordinatePairError(ValueError):
+    """The catalog has no unambiguous default coordinate pair."""
+
+
 def resolve_xy_channels(db, x_channel=None, y_channel=None) -> tuple[str, str, CrsInfo | None]:
     """Resolve the native coordinate channels and look up their exact declared CRS."""
     catalog = {item["name"]: item for item in db.list_channels()}
@@ -66,7 +69,7 @@ def resolve_xy_channels(db, x_channel=None, y_channel=None) -> tuple[str, str, C
         if len(matching) == 1:
             x, y = matching[0]
     if x is None or y is None:
-        raise ValueError("Coordinate pair is ambiguous or missing. Specify x_channel and y_channel.")
+        raise _CoordinatePairError("Coordinate pair is ambiguous or missing. Specify x_channel and y_channel.")
     if x == y:
         raise ValueError("X and Y must be distinct channels")
     for name in (x, y):
@@ -82,6 +85,8 @@ def _json_value(value):
     if isinstance(value, np.generic):
         value = value.item()
     if isinstance(value, float) and not isfinite(value):
+        return None
+    if isinstance(value, str) and not value:
         return None
     return value
 
@@ -132,10 +137,12 @@ def _feature_rows(db, mode, lines, channels, x_channel, y_channel, z_channel, ex
                 if len(indices) < 2:
                     continue
                 item = line_catalog[name]
-                attrs = dict(line=name, symbol=item["symbol"], number=item["number"],
-                             line_type=item["type"], kind=item["kind"], flight=item["flight"],
-                             date=_json_value(item["date"]), sample_count=len(frame),
-                             valid_points=len(indices), fid_start=grid[0], fid_inc=grid[1])
+                attrs = {
+                    "line": name, "symbol": item["symbol"], "number": item["number"],
+                    "line_type": item["type"], "kind": item["kind"], "flight": item["flight"],
+                    "date": _json_value(item["date"]), "sample_count": len(frame),
+                    "valid_points": len(indices), "fid_start": grid[0], "fid_inc": grid[1],
+                }
                 yield _feature(geometry_type, coords[indices].tolist(), attrs)
             else:
                 rows = frame.iloc[indices][list(fields)].itertuples(index=False, name=None)
@@ -174,6 +181,18 @@ def _sql_name(name):
 
 def _value(value):
     return json.dumps(value, allow_nan=False, separators=(",", ":")) if isinstance(value, list) else value
+
+
+@contextmanager
+def _new_output(path):
+    """Reserve an output exclusively and remove it if its writer fails."""
+    handle = path.open("xb")
+    try:
+        handle.close()
+        yield
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
 
 
 def _unique_name(name, used):
@@ -234,9 +253,7 @@ def to_gpkg(db, path, mode="lines", layer=None, lines=None, channels=None, x_cha
     points, z = mode == "points", z_channel is not None
     geometry_name = "POINT" if points else "LINESTRING"
     path = Path(path)
-    with path.open("xb"):
-        pass
-    with closing(sqlite3.connect(path)) as out:
+    with _new_output(path), closing(sqlite3.connect(path)) as out:
         out.execute("PRAGMA foreign_keys = ON")
         out.executescript("BEGIN;\nPRAGMA application_id = 1196444487;\n"
                           "PRAGMA user_version = 10200;\n" + _GPKG_SCHEMA)
@@ -279,7 +296,7 @@ def to_geojson(db, path, mode="lines", layer=None, lines=None, channels=None, x_
     if crs is not None:
         header.update(crs_name=crs.get("identifier") or crs.get("name"), crs_wkt=crs.to_wkt1())
     path = Path(path)
-    with path.open("x", encoding="utf-8") as out:
+    with _new_output(path), path.open("w", encoding="utf-8") as out:
         out.write(json.dumps(header, allow_nan=False)[:-1] + ',"features":[\n')
         separator = ""
         for feature in features:
@@ -299,7 +316,7 @@ def _csv_layout(mode, z, fields):
 
 def _write_csv(path, mode, z, fields, features, csv_layout):
     geometry, attributes = csv_layout
-    with path.open("x", encoding="utf-8", newline="") as out:
+    with path.open("w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out)
         writer.writerow([*geometry, *attributes])
         for feature in features:
@@ -317,7 +334,8 @@ def to_csv(db, path, mode="lines", lines=None, channels=None, x_channel=None,
         db, mode, lines, channels, x_channel, y_channel, z_channel, expand_arrays)
     path = Path(path)
     z = z_channel is not None
-    _write_csv(path, mode, z, fields, features, _csv_layout(mode, z, fields))
+    with _new_output(path):
+        _write_csv(path, mode, z, fields, features, _csv_layout(mode, z, fields))
     return path
 
 
@@ -336,6 +354,9 @@ def to_gdal_vrt(db, vrt_path, mode="lines", layer=None, lines=None, channels=Non
     item = ET.SubElement(root, "OGRVRTLayer", name=layer or mode)
     ET.SubElement(item, "SrcDataSource", relativeToVRT="1", shared="0").text = csv_path.name
     ET.SubElement(item, "SrcLayer").text = csv_path.stem
+    options = ET.SubElement(item, "OpenOptions")
+    ET.SubElement(options, "OOI", key="EMPTY_STRING_AS_NULL").text = "YES"
+    ET.SubElement(options, "OOI", key="HEADERS").text = "YES"
     ET.SubElement(item, "GeometryType").text = "wkb" + geometry_type.removesuffix("Z") + ("25D" if z else "")
     if crs is not None:
         ET.SubElement(item, "LayerSRS").text = crs.to_wkt1()
@@ -350,9 +371,14 @@ def to_gdal_vrt(db, vrt_path, mode="lines", layer=None, lines=None, channels=Non
     for (key, storage), source in zip(fields.items(), layout[1]):
         ET.SubElement(item, "Field", name=key, src=source, type=types[storage])
     ET.indent(root)
-    _write_csv(csv_path, mode, z, fields, features, layout)
-    with path.open("xb") as out:
-        ET.ElementTree(root).write(out, encoding="utf-8", xml_declaration=True)
+    xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+    try:
+        ET.fromstring(xml)
+    except ET.ParseError as exc:
+        raise ValueError("VRT metadata contains characters invalid in XML") from exc
+    with _new_output(csv_path), _new_output(path):
+        _write_csv(csv_path, mode, z, fields, features, layout)
+        path.write_bytes(xml)
     return path
 
 

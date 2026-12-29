@@ -1,6 +1,6 @@
 ﻿"""Build independent, deterministic fixtures from the documented byte layout."""
 
-from math import ceil, pi
+from math import ceil
 from struct import pack, pack_into
 
 BF = b"\xff\x00\xf0\x0f"
@@ -116,7 +116,8 @@ def _symbol(name, category=0):
 
 
 def build_gdb(path, *, compression=1, primary_epsg=32610, geo_epsg=None, reg_only=False,
-              primary_ipj=None, with_crs=True, mixed_counts=False, collision=False, shifted=False):
+              primary_ipj=None, with_crs=True, mixed_counts=False, collision=False, shifted=False,
+              all_dummy=False, invalid_text=None):
     """Write a GDB fixture and return its path, with three lines and sparse samples."""
     lines = {"L10": (10, 0), "T20": (20, 2), "L30": (30, 0)}
     channels = dict(CHANNELS, LINE=(3, 1), fiducial=(3, 1)) if collision else CHANNELS
@@ -144,6 +145,8 @@ def build_gdb(path, *, compression=1, primary_epsg=32610, geo_epsg=None, reg_onl
         else:
             blobs["?|IPJ_X:Y"] = ipj(epsg=primary_epsg) if primary_ipj is None else primary_ipj
             blobs["?|IPJ_LONG:LAT"] = ipj(geographic=True, epsg=geo_epsg)
+    if invalid_text == "blob":
+        blobs["OE.DB_ACTIVITY_LOG"] = b"invalid\xff"
     display_symbol = len(blobs) + len(lines)
     display_body = BODY + b"VV  " + bytes(4) + pack("<iI", -32, 1)
     display_body += _ascii(f"X\0{display_symbol}", 32)
@@ -189,6 +192,10 @@ def build_gdb(path, *, compression=1, primary_epsg=32610, geo_epsg=None, reg_onl
             oid = li * nc + ci
             compressed = compression == 1 and channel in ("X", "VECTOR", "REPEAT")
             raw = _sample_bytes(line, channel)
+            if all_dummy and line == "L30" and channel == "X":
+                raw = pack("<4Q", *([0xC693B8B5B5056E17] * 4))
+            if invalid_text == "channel" and line == "T20" and channel == "LABEL":
+                raw = b"\xff" + raw[1:]
             if mixed_counts and line == "L10":
                 if channel == "LABEL":
                     raw = raw[:12]

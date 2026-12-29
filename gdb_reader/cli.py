@@ -26,7 +26,7 @@ def _json_safe(value):
 
 
 def _parser():
-    parser = argparse.ArgumentParser(prog="python -m gdb_reader", description=__doc__)
+    parser = argparse.ArgumentParser(prog="gdb-reader", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     info = commands.add_parser("info", help="Show database summary or full JSON metadata")
     info.add_argument("source", type=Path, metavar="file.gdb")
@@ -59,6 +59,8 @@ def main(argv=None):
             parser.error("output extension must be .gpkg, .geojson, .vrt or .csv")
         if args.layer is not None and exporter is to_csv:
             parser.error("--layer is not available for CSV")
+        if args.mode != "points" and (args.channels is not None or args.expand_arrays):
+            parser.error("--channels and --expand-arrays require --mode points")
     try:
         with open_gdb(args.source) as db:
             if command == "info" and args.json:

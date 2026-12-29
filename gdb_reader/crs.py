@@ -34,16 +34,23 @@ class CrsInfo(dict):
                 or a <= 0 or not 0 <= e < 1 or unit_scale <= 0 or not self.get("ellipsoid")):
             raise UnsupportedGdbFeatureError("Incomplete or invalid CRS ellipsoid or unit parameters")
         # Rationalize 1 / (1 - sqrt(1 - e²)) to avoid subtraction near zero.
-        rf = (1 + sqrt(1 - e * e)) / (e * e) if e else 0.0
+        squared = e * e
+        rf = (1 + sqrt(1 - squared)) / squared if squared else 0.0
+        if not isfinite(rf):
+            raise UnsupportedGdbFeatureError("CRS inverse flattening is outside the supported range")
         params = [self.get(key) for _, key, _ in _TM_PARAMETERS] if method == 11 else []
         if any(value is None or not isfinite(value) for value in params):
             raise UnsupportedGdbFeatureError("Incomplete Transverse Mercator parameters")
+        if params and params[2] <= 0:
+            raise UnsupportedGdbFeatureError("Transverse Mercator scale must be positive")
         return method, rf, params
 
     def _towgs84(self):
         values = self.get("helmert_7param")
         if values is None:
             return ()
+        if len(values) != 7 or not all(isfinite(value) for value in values):
+            raise UnsupportedGdbFeatureError("Invalid seven-parameter datum transform")
         if self.get("version") is not None:
             # Binary IPJ uses radians and a multiplier. REG uses arcseconds and ppm.
             factor = 180 * 3600 / pi
@@ -51,6 +58,8 @@ class CrsInfo(dict):
             shifted = (*values[:3], *(value * factor for value in values[3:6]), scale)
         else:
             shifted = values
+        if not all(isfinite(value) for value in shifted):
+            raise UnsupportedGdbFeatureError("Datum transform exceeds the supported range")
         return shifted if any(shifted) else ()
 
     def to_wkt1(self) -> str:

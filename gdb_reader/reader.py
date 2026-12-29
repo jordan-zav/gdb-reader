@@ -2,8 +2,10 @@
 
 from collections import defaultdict
 from copy import deepcopy
-from csv import Error as CsvError, reader as csv_reader
+from csv import Error as CsvError
+from csv import reader as csv_reader
 from dataclasses import dataclass
+from itertools import pairwise
 from math import isclose, isfinite
 from mmap import ACCESS_READ, mmap
 from os import fstat
@@ -217,7 +219,7 @@ def _blocks(data, header):
         ranges.append((relative, relative + pages, oid))
 
     ranges.sort()
-    for (_, end, oid), (start, _, other) in zip(ranges, ranges[1:]):
+    for (_, end, oid), (start, _, other) in pairwise(ranges):
         if end > start:
             raise GdbFormatError(f"Overlapping allocations for objects {oid} and {other}")
 
@@ -339,14 +341,16 @@ def _grid_shift(reference, other):
     """Return the channel's starting index on a reference grid with the same step."""
     start, inc, _ = reference
     other_start, other_inc, _ = other
-    if isclose(inc, other_inc, rel_tol=1e-12, abs_tol=1e-9):
-        if isclose(start, other_start, rel_tol=1e-12, abs_tol=1e-9):
+    tolerance = min(1e-9, abs(inc) * 1e-3) if inc else 0
+    if isclose(inc, other_inc, rel_tol=1e-12, abs_tol=tolerance):
+        if start == other_start:
             return 0
         if inc:
             steps = (other_start - start) / inc
             if isfinite(steps):
                 shift = round(steps)
-                if isclose(start + shift * inc, other_start, rel_tol=1e-12, abs_tol=1e-9):
+                # Compare displacement, without a relative tolerance on the absolute origin.
+                if abs(steps - shift) <= min(1e-3, max(tolerance / abs(inc), abs(steps) * 1e-12)):
                     return shift
     return None
 
@@ -796,6 +800,8 @@ class GdbDatabase:
         else:
             reference = xy_grid
             for name in columns.keys() & blocks.keys():
+                if not blocks[name].grid[2]:
+                    continue
                 shift = _grid_shift(reference, blocks[name].grid)
                 if shift is None:
                     raise UnsupportedGdbFeatureError(incompatible)
@@ -831,6 +837,30 @@ class GdbDatabase:
                 cells[:] = list(values)
                 result[output[0]] = cells
         return pd.DataFrame(result)
+
+    def _sample_grids(self, line):
+        """Yield contiguous ranges of allocated samples on a common line grid."""
+        self._require_open()
+        grids = [block.grid for block in self._channel_data.get(line, {}).values() if block.grid[2]]
+        if not grids:
+            return
+        reference = grids[0]
+        start, inc, _ = reference
+        spans = []
+        for grid in grids:
+            offset = _grid_shift(reference, grid)
+            if offset is None:
+                raise UnsupportedGdbFeatureError(f"Line {line} has incompatible channel fiducial grids")
+            spans.append((offset, offset + grid[2]))
+        spans.sort()
+        begin, end = spans[0]
+        for other_begin, other_end in spans[1:]:
+            if other_begin > end:
+                yield start + inc * begin, inc, end - begin
+                begin, end = other_begin, other_end
+            else:
+                end = max(end, other_end)
+        yield start + inc * begin, inc, end - begin
 
     def read_line(self, line, channels=None, convert_dummies=True, expand_arrays=False):
         """Return the common fiducial grid and requested channels.

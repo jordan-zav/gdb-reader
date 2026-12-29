@@ -12,13 +12,22 @@ from xml.etree import ElementTree
 
 import numpy as np
 import pytest
+from synthetic_gdb import build_gdb, ipj
 
 from gdb_reader import (
-    CrsInfo, GdbError, UnsupportedGdbFeatureError, open_gdb, iter_line_features,
-    iter_point_features, resolve_xy_channels,
-    to_gdal_vrt, to_geodataframe, to_geojson, to_gpkg,
+    CrsInfo,
+    GdbError,
+    UnsupportedGdbFeatureError,
+    iter_line_features,
+    iter_point_features,
+    open_gdb,
+    resolve_xy_channels,
+    to_gdal_vrt,
+    to_geodataframe,
+    to_geojson,
+    to_gpkg,
 )
-from synthetic_gdb import build_gdb, ipj
+from gdb_reader.reader import _grid_shift
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -152,6 +161,39 @@ def test_features(source):
         assert expanded["properties"]["VECTOR[1]"] is None
 
 
+def test_all_dummy_line(tmp_path):
+    path = build_gdb(tmp_path / "dummy.gdb", all_dummy=True)
+    with open_gdb(path) as db:
+        assert db.read_line("L30", "X")["X"].isna().all()
+        assert list(iter_line_features(db, "L30")) == []
+        assert list(iter_point_features(db, "L30")) == []
+
+
+def test_fiducial_shifts_at_large_origins_and_small_increments():
+    assert _grid_shift((1e12, 0.25, 4), (1e12 + 0.25, 0.25, 4)) == 1
+    assert _grid_shift((1e12, 0.25, 4), (1e12 + 0.125, 0.25, 4)) is None
+    assert _grid_shift((0, 1e-10, 4), (1e-10, 1e-10, 4)) == 1
+    assert _grid_shift((0, 1e-10, 4), (0, 2e-10, 4)) is None
+
+
+def test_non_ascii_structured_blob_is_rejected(tmp_path):
+    path = build_gdb(tmp_path / "invalid.gdb", invalid_text="blob")
+    with pytest.raises(UnsupportedGdbFeatureError, match="Non-ASCII text in activity log"):
+        open_gdb(path)
+
+
+@pytest.mark.parametrize(("suffix", "export"), [
+    (".gpkg", to_gpkg), (".geojson", to_geojson), (".vrt", to_gdal_vrt),
+])
+def test_failed_export_does_not_leave_partial_output(tmp_path, suffix, export):
+    path = build_gdb(tmp_path / "invalid.gdb", invalid_text="channel")
+    output = tmp_path / ("output" + suffix)
+    with open_gdb(path) as db, pytest.raises(UnsupportedGdbFeatureError, match="channel LABEL"):
+        export(db, output, mode="points")
+    assert not output.exists()
+    assert not output.with_suffix(".csv").exists()
+
+
 @pytest.mark.parametrize("shifted", [False, True])
 def test_export_aligns_native_counts(tmp_path, shifted):
     path = build_gdb(tmp_path / "mixed.gdb", mixed_counts=True, primary_epsg=None, geo_epsg=4267,
@@ -247,6 +289,22 @@ def test_vrt_real_gdal(tmp_path, source, mode, z):
         assert json.loads(observed.iloc[0]["VECTOR"]) == [1, None, 3, 4]
 
 
+def test_vrt_nulls_and_numeric_field_names(tmp_path, source):
+    pyogrio = pytest.importorskip("pyogrio")
+    pytest.importorskip("geopandas")
+    output = tmp_path / "numeric-header.vrt"
+    with open_gdb(source) as db:
+        # The source layout can contain a purely numeric channel name.
+        db._channels["123"] = db._channels.pop("I16") | {"name": "123"}
+        for blocks in db._channel_data.values():
+            blocks["123"] = blocks.pop("I16")
+        to_gdal_vrt(db, output, "points", channels=["123", "SPARSE"])
+    observed = pyogrio.read_dataframe(output)
+    assert observed.iloc[0]["123"] == 22
+    assert np.isnan(observed.iloc[1]["123"])
+    assert np.isnan(observed.iloc[0]["SPARSE"])
+
+
 def test_custom_and_unknown_srs(tmp_path, source):
     pyogrio = pytest.importorskip("pyogrio")
     pyproj = pytest.importorskip("pyproj")
@@ -291,7 +349,7 @@ def test_geojson_and_geodataframe(tmp_path, source):
 
 def cli(*args):
     return subprocess.run([sys.executable, "-B", "-m", "gdb_reader", *map(str, args)],
-                          cwd=ROOT, text=True, capture_output=True)
+                          cwd=ROOT, text=True, capture_output=True, check=False)
 
 
 def test_cli(tmp_path, source):
@@ -316,5 +374,14 @@ def test_cli(tmp_path, source):
     with (tmp_path / "cli_csv.csv").open(newline="", encoding="utf-8") as out:
         rows = list(csv.DictReader(out))
         assert len(rows) == 2 and float(rows[0]["X"]) == 500000 and rows[0]["VECTOR[1]"] == ""
-    assert cli("export", source, source).returncode != 0
+    for args, code, message in [
+        (("export", source, source), 2, "output extension"),
+        (("export", source, tmp_path / "out.csv", "--channels", "X"), 2, "--mode points"),
+        (("export", source, tmp_path / "cli_csv.csv"), 1, "cli_csv.csv"),
+        (("export", source, tmp_path / "bad.csv", "--z", "missing"), 1, "Unknown coordinate"),
+        (("info", tmp_path / "missing.gdb"), 1, "missing.gdb"),
+    ]:
+        result = cli(*args)
+        assert result.returncode == code and message in result.stderr
+        assert "Traceback" not in result.stderr
 

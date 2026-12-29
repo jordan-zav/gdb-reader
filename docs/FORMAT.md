@@ -78,7 +78,7 @@ LZRW1 consumes u16 control words from low to high bit. A zero bit reads one lite
 | 5 | f64 | −1e32, bits 0xC693B8B5B5056E17 |
 | < 0 | Strict ASCII, NUL-terminated within width −dtype | Empty string |
 
-Count measures elements. Divide by the symbol's column count to obtain rows, rejecting nonzero remainder. Array components are contiguous within each row. Match numeric dummy values by their exact bit pattern before optional conversion to missing values. Table reads require equal row counts and compare fiducial starts and increments with relative tolerance 1e−12 and absolute tolerance 1e−9.
+Count measures elements. Divide by the symbol's column count to obtain rows, rejecting nonzero remainder. Array components are contiguous within each row. Match numeric dummy values by their exact bit pattern before optional conversion to missing values. Table reads require equal row counts and a zero grid shift. Grid matching uses a relative tolerance of 1e−12 and an absolute tolerance up to 1e−9, limited to 0.001 of a sample step. Origin alignment measures displacement in sample steps, with a maximum error of 0.001 step.
 
 ## BF wrappers and metadata
 
@@ -112,4 +112,4 @@ Derive inverse flattening from eccentricity, with zero for a sphere. Preserve th
 
 ## Read and export behavior
 
-A missing line-channel slot yields no array. Joined tables fill absent numeric channels with NaN and absent text with None. Geometry export uses the X grid as the reference, aligning channels only at equal increments with whole-step shifts. Drop samples with nonfinite geometry coordinates, preserve missing attributes as nulls, and retain native coordinates and any declared CRS.
+A missing line-channel slot yields no array. Joined tables fill absent numeric channels with NaN and absent text with None. Geometry export uses the X grid as the reference, aligning channels only at equal increments with whole-step shifts. Skip samples with nonfinite coordinates, and emit lines only when they have at least two valid positions. Keep native coordinates and any declared CRS. Missing attributes and empty ASCII dummies become null in GIS features.

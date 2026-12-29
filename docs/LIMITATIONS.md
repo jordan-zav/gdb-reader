@@ -11,8 +11,8 @@
 ## Known limitations
 
 - **Read-only**: writing or modifying `.gdb` files is out of scope.
-- **Strict variant rejection**: unseen header versions, page sizes, compression codecs, or integer/string encodings raise `UnsupportedGdbFeatureError` rather than guessing.
+- **Strict variant rejection**: unseen header versions, page sizes, compression codecs, or integer/string encodings raise `UnsupportedGdbFeatureError`. Known text fields require ASCII. Unknown blobs can be read as opaque bytes.
 - **No embedded vector geometries**: `!CBD` databases store point/line trajectories only through coordinate channels (`DB_CHAN_X`, `DB_CHAN_Y`); embedded polygons, masks, or populated line bounding boxes were not present in the analyzed format.
 - **Auxiliary IPJ & opaque blobs**: `IPJ` sections 1–3 (vertical/orientation/warp metadata) and unknown non-`REG` blobs are preserved as raw bytes without semantic decoding.
-- **Non-aligned fiducials**: `read_line()` requires a common row count; GIS exports align attributes to the X channel grid only when increments match and origin differences are integer multiples of the step (no interpolation).
+- **Non-aligned fiducials**: `read_line()` requires a common grid. GIS exports align attributes to the X channel grid only when increments match and origin differences are integer multiples of the step. The non-spatial OGR layer covers all aligned allocated sample positions. The reader performs no interpolation.
 - **In-memory reads**: `read_channel()` and `read_line()` materialize arrays/DataFrames in RAM.
