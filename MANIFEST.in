@@ -1,0 +1,4 @@
+include CITATION.cff CHANGELOG.md README.es.md pytest.ini
+recursive-include docs *.md
+include gdal_driver/ogr_GeosoftGDB.py
+include tests/synthetic_gdb.py
