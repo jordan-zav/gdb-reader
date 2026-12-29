@@ -68,6 +68,9 @@ class CrsInfo(dict):
         name = self.get("name") or "Unnamed CRS"
         datum = self.get("datum") or self.get("datum_transform") or name
         geog_name = name if method == 1 else datum
+        # Use the WKT1 datum alias recognized by GDAL for EPSG comparisons.
+        if datum == "WGS 84":
+            datum = "WGS_1984"
         spheroid = f'SPHEROID[{_quote(self["ellipsoid"])},{self["a"]},{rf}]'
         shift = self._towgs84()
         towgs = ',TOWGS84[' + ','.join(map(str, shift)) + ']' if shift else ''

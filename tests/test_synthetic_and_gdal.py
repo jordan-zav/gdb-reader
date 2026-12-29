@@ -102,8 +102,9 @@ def test_crs_serialization(tmp_path, source):
     with open_gdb(source) as db:
         crs = db.get_crs()
         wkt = crs.to_wkt1()
-        assert 'DATUM["WGS 84"' in wkt
+        assert crs["datum"] == "WGS 84"
         assert 'PROJECTION["Transverse_Mercator"]' in wkt
+        assert 'DATUM["WGS_1984"' in wkt
         assert 'AUTHORITY["EPSG","32610"]' in wkt and "TOWGS84" not in wkt
         assert crs.to_pyproj().to_epsg() == 32610
         assert "+proj=tmerc" in crs.to_proj4() and "+lon_0=-123.0" in crs.to_proj4()
