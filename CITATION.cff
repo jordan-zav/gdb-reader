@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "Please cite GDB Reader when using it in geoscience or GIS workflows."
+title: GDB Reader
+type: software
+authors:
+  - family-names: Zavaleta
+    given-names: Jordan
+version: 0.1.0
+date-released: 2026-12-29
+repository-code: "https://github.com/jordan-zav/gdb-reader"
+url: "https://github.com/jordan-zav/gdb-reader"
+license: MIT

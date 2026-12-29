@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gdb-reader"
+version = "0.1.0"
+description = "Clean-room, read-only pure-Python Geosoft GDB (!CBD) reader with GeoPackage, OGR VRT, and GDAL/QGIS support"
+readme = "README.md"
+authors = [{name = "Jordan Zavaleta"}]
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["numpy>=1.24", "pandas>=2.0"]
+keywords = ["geoscience", "geophysics", "gdb", "gis", "gdal", "geopackage", "qgis"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+
+[project.urls]
+Homepage = "https://github.com/jordan-zav/gdb-reader"
+Documentation = "https://github.com/jordan-zav/gdb-reader/blob/main/docs/FORMAT.md"
+Source = "https://github.com/jordan-zav/gdb-reader"
+Issues = "https://github.com/jordan-zav/gdb-reader/issues"
+
+[project.optional-dependencies]
+geo = ["pyproj>=3.6", "shapely>=2.0", "geopandas>=1.0", "pyogrio>=0.10"]
+dev = ["pytest>=7", "ruff", "build", "twine>=6.1"]
+
+[project.scripts]
+gdb-reader = "gdb_reader.cli:main"
+
+[tool.setuptools]
+packages = ["gdb_reader"]

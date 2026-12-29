@@ -1,0 +1,79 @@
+<p align="center"><strong>English</strong> · <a href="README.es.md">Español</a></p>
+
+<div align="center">
+
+# GDB Reader
+
+**Clean-room, read-only pure-Python Geosoft GDB (!CBD) reader for GIS and GDAL interoperability**
+
+Python 3.10+ · GeoPackage 1.2 · OGR VRT · GeoJSON · Python API and CLI
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3775A9?logo=python&logoColor=white)](https://github.com/jordan-zav/gdb-reader)
+[![Dependencies: NumPy + pandas](https://img.shields.io/badge/deps-NumPy%20%2B%20pandas-0f766e)](#installation)
+[![GDAL / GeoPackage](https://img.shields.io/badge/GIS-GeoPackage%201.2%20%2B%20VRT-589632)](#gis-and-gdal-interoperability)
+[![License: MIT](https://img.shields.io/badge/license-MIT-334155)](LICENSE)
+
+</div>
+
+## How it works
+
+GDB Reader is an independent, clean-room, read-only implementation of the binary `!CBD` database format. It opens databases through a read-only `mmap` handle (safe for files larger than 4 GiB), discovers the object directory and symbol table dynamically from the 280-byte header, decodes direct (`block_kind=200`) and compressed (`block_kind=202`, RAW and LZRW1) channel blocks, and reconstructs 2D/3D line and point geometries from declared coordinate channels.
+
+Channel types `int16`, `int32`, `float32`, `float64`, and fixed-width ASCII are decoded with their verified dummy sentinels. Multi-column array channels are reshaped in row-major order.
+
+## Installation
+
+With Python 3.10 or newer, install from the repository checkout:
+
+~~~shell
+python -m pip install -e ".[geo,dev]"
+python -m pytest -v
+~~~
+
+The core package requires only `numpy` and `pandas`. The `geo` extra adds `pyproj`, `shapely`, `geopandas`, and `pyogrio` for `GeoDataFrame` conversion and GDAL/OGR interoperability checks. File exports (`to_gpkg`, `to_gdal_vrt`, `to_geojson`) use only the Python standard library.
+
+## Python API
+
+~~~python
+from gdb_reader import open_gdb, to_gpkg
+
+with open_gdb("survey.gdb") as db:
+    line = db.list_lines()[0]["name"]
+    channels = db.list_channels()
+    crs = db.get_crs()
+    samples = db.read_line(line, expand_arrays=True)
+    values = db.read_channel(line, channels[0]["name"])
+    to_gpkg(db, "survey_points.gpkg", mode="points", lines=[line])
+~~~
+
+Use `get_crs_pairs()` to inspect all coordinate pairs, `get_metadata()` for the database inventory, and `read_blob(name)` for raw metadata blobs.
+
+## Command line
+
+The console entry point is `gdb-reader` (also available as `python -m gdb_reader`):
+
+~~~shell
+gdb-reader info survey.gdb --json
+gdb-reader lines survey.gdb
+gdb-reader channels survey.gdb
+gdb-reader export survey.gdb survey_lines.gpkg
+gdb-reader export survey.gdb survey_points.vrt --mode points --expand-arrays
+~~~
+
+Export targets must be new files. Run `gdb-reader export --help` for line, channel, layer, and coordinate overrides.
+
+## GIS and GDAL interoperability
+
+- **GeoPackage 1.2** (`to_gpkg`): pure-Python `sqlite3` writer producing OGC `GP` binary WKB geometries, `gpkg_spatial_ref_sys` with `to_wkt1()`, and exact bounding boxes readable directly in GDAL/OGR and QGIS.
+- **OGR Virtual Format** (`to_gdal_vrt`): writes a companion CSV and `.vrt` with `<LayerSRS>` set to `to_wkt1()` for direct ingestion by `ogrinfo`, `ogr2ogr`, `pyogrio`, or QGIS.
+- **GeoJSON and GeoDataFrame** (`to_geojson`, `to_geodataframe`): preserves source coordinates and attaches `crs_name` / `crs_wkt` or a `pyproj.CRS`.
+
+CRS preservation is strict: exports never assume WGS84, never reproject coordinates silently, and never guess a CRS from coordinate magnitudes. Explicit coordinate channels receive a CRS only when they match a declared pair.
+
+## Scope and limitations
+
+See [Limitations](docs/LIMITATIONS.md) · [Limitaciones](docs/LIMITATIONS.es.md) and [Binary format](docs/FORMAT.md) · [Formato binario](docs/FORMAT.es.md). The reader raises explicit errors (`GdbFormatError`, `UnsupportedGdbFeatureError`) on unknown header versions, codecs, or channel types rather than guessing silently.
+
+## Citation and license
+
+Jordan Zavaleta, *GDB Reader: clean-room pure-Python Geosoft GDB (!CBD) reader*. See [CITATION.cff](CITATION.cff), [CHANGELOG.md](CHANGELOG.md), [GDAL driver RFC](docs/GDAL_DRIVER_RFC.md), and [MIT License](LICENSE).
