@@ -60,25 +60,35 @@ gdb-reader export survey.gdb survey_lines.gpkg
 gdb-reader export survey.gdb survey_points.vrt --mode points --expand-arrays
 ~~~
 
-Las rutas de salida deben ser archivos nuevos. Ejecuta `gdb-reader export --help` para filtrar líneas, canales, capa y ejes de coordenadas.
+Las rutas de salida deben ser archivos nuevos. Ejecuta `gdb-reader export --help` para ver los filtros y las opciones de capa y ejes. La selección de canales y la expansión de arreglos se aplican al exportar puntos. La CLI devuelve 2 si el uso es inválido y 1 si falla la lectura o la exportación.
 
 ## Interoperabilidad SIG y GDAL
 
 - **GeoPackage 1.2** (`to_gpkg`): escritor en Python puro con `sqlite3` que genera geometrías WKB con cabecera binaria `GP`, tabla `gpkg_spatial_ref_sys` con `to_wkt1()` y extensiones exactas legibles directamente por GDAL/OGR y QGIS.
 - **OGR Virtual Format** (`to_gdal_vrt`): genera un CSV compañero y un `.vrt` con `<LayerSRS>` fijado con `to_wkt1()` para `ogrinfo`, `ogr2ogr`, `pyogrio` o QGIS.
-- **Driver nativo GDAL RFC 76 en Python** (`gdal_driver/ogr_GeosoftGDB.py`): registra el formato directamente en `ogrinfo`, `ogr2ogr` o QGIS sin exportar previamente:
+- **Controlador GDAL RFC 76 en Python** ([ogr_GeosoftGDB.py](gdal_driver/ogr_GeosoftGDB.py)): registra el formato directamente en `ogrinfo`, `ogr2ogr` o QGIS. El controlador está en el repositorio y en la distribución de código fuente. La rueda instala el lector y la CLI. Usa una compilación de GDAL compatible con RFC 76 y pon el lector y sus dependencias al alcance del intérprete de Python que utiliza GDAL. Ejecuta estos comandos desde la raíz del código fuente.
 
 ~~~shell
-set GDAL_DRIVER_PATH=/ruta/a/gdb-reader/gdal_driver
-set PYTHONPATH=/ruta/a/gdb-reader
+# Linux / macOS
+export GDAL_DRIVER_PATH="$PWD/gdal_driver"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 ogrinfo --formats
 ogrinfo -so survey.gdb lines
 ogr2ogr survey_lines.gpkg survey.gdb lines
 ~~~
 
-- **GeoJSON y GeoDataFrame** (`to_geojson`, `to_geodataframe`): conserva las coordenadas nativas y adjunta `crs_name` / `crs_wkt` o un `pyproj.CRS`.
+~~~powershell
+# Windows PowerShell
+$env:GDAL_DRIVER_PATH = (Resolve-Path gdal_driver).Path
+$env:PYTHONPATH = (@($PWD.Path, $env:PYTHONPATH) | Where-Object { $_ }) -join [IO.Path]::PathSeparator
+ogrinfo -so survey.gdb points -oo EXPAND_ARRAYS=YES
+~~~
 
-La preservación del CRS es estricta: nunca se asume WGS84, nunca se reproyecta en silencio y nunca se adivina un CRS por la magnitud de las coordenadas.
+- **GeoJSON y GeoDataFrame** (`to_geojson`, `to_geodataframe`): conservan las coordenadas nativas y adjuntan `crs_name` / `crs_wkt` o un `pyproj.CRS`. Para coordenadas proyectadas o ajenas a WGS84, usa GeoPackage o VRT si el consumidor espera GeoJSON conforme a RFC 7946.
+
+El controlador acepta `X_CHANNEL`, `Y_CHANNEL`, `Z_CHANNEL` y `EXPAND_ARRAYS` como opciones de apertura. Por defecto, los arreglos se guardan como cadenas JSON. Con `EXPAND_ARRAYS=YES` se crean campos indexados. Sin un par de coordenadas declarado ni ejes explícitos, el controlador expone una tabla de puntos sin geometría.
+
+La preservación del CRS es estricta: nunca se asume WGS84, nunca se reproyecta en silencio y nunca se adivina un CRS por la magnitud de las coordenadas. Los canales explícitos reciben un CRS solo cuando coinciden con un par declarado.
 
 ## Alcance y limitaciones
 

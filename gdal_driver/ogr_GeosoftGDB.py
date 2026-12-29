@@ -19,12 +19,17 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[1])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from gdb_reader import (  # noqa: E402
-    iter_line_features,
-    iter_point_features,
-    open_gdb,
+from gdb_reader import iter_line_features, iter_point_features, open_gdb
+from gdb_reader.geo import (
+    _check_axis,
+    _CoordinatePairError,
+    _json_value,
+    _unique_name,
+    _value,
+    resolve_xy_channels,
 )
-from gdb_reader.geo import resolve_xy_channels  # noqa: E402
+
+_OF_UPDATE = 0x01
 
 
 def _parse_bool_option(value: str | bool | None, default: bool = False) -> bool:
@@ -32,7 +37,12 @@ def _parse_bool_option(value: str | bool | None, default: bool = False) -> bool:
         return default
     if isinstance(value, bool):
         return value
-    return str(value).strip().upper() in {"1", "YES", "TRUE", "ON"}
+    value = str(value).strip().upper()
+    if value in {"1", "YES", "TRUE", "ON"}:
+        return True
+    if value in {"0", "NO", "FALSE", "OFF"}:
+        return False
+    raise ValueError("EXPAND_ARRAYS requires a boolean value")
 
 
 def _ogr_field_type(dtype: int) -> str:
@@ -62,7 +72,7 @@ def _coords_to_wkt_linestring(coords: list[tuple[float, ...]]) -> str:
 class LinesLayer(BaseLayer):
     """OGR layer exposing one LineString/LineStringZ feature per survey line."""
 
-    def __init__(self, db, x_channel: str, y_channel: str, z_channel: str | None, wkt1: str | None):
+    def __init__(self, db, x_channel: str, y_channel: str, z_channel: str | None, srs: str | None):
         super().__init__()
         self._db = db
         self._x_channel = x_channel
@@ -85,8 +95,8 @@ class LinesLayer(BaseLayer):
         ]
         geom_type = "LineStringZ" if z_channel else "LineString"
         geom_def = {"name": "geom", "type": geom_type}
-        if wkt1:
-            geom_def["srs"] = wkt1
+        if srs:
+            geom_def["srs"] = srs
         self.geometry_fields = [geom_def]
 
     def __iter__(self):
@@ -100,8 +110,6 @@ class LinesLayer(BaseLayer):
             start=1,
         ):
             coords = feat["geometry"]["coordinates"]
-            if len(coords) < 2:
-                continue
             yield {
                 "type": "OGRFeature",
                 "id": fid,
@@ -111,15 +119,15 @@ class LinesLayer(BaseLayer):
 
 
 class PointsLayer(BaseLayer):
-    """OGR layer exposing one Point/PointZ feature per valid survey sample."""
+    """OGR layer exposing one Point/PointZ feature per valid survey sample (or non-spatial table)."""
 
     def __init__(
         self,
         db,
-        x_channel: str,
-        y_channel: str,
+        x_channel: str | None,
+        y_channel: str | None,
         z_channel: str | None,
-        wkt1: str | None,
+        srs: str | None,
         expand_arrays: bool,
     ):
         super().__init__()
@@ -129,58 +137,81 @@ class PointsLayer(BaseLayer):
         self._z_channel = z_channel
         self._expand_arrays = expand_arrays
         self.name = "points"
-        self.fid_name = "FID"
+        catalog = {ch["name"]: ch for ch in db.list_channels()}
+        selected = list(catalog.keys())
+        columns = db._output_columns(selected, expand_arrays, disambiguate=True)
 
         fields = [
             {"name": "LINE", "type": "String"},
             {"name": "FIDUCIAL", "type": "Real"},
         ]
-        for ch in db.list_channels():
-            cname = ch["name"]
-            if cname in ("LINE", "FIDUCIAL"):
-                cname = f"_{cname}"
+        for cname in selected:
+            ch = catalog[cname]
+            out_cols = columns[cname]
             arr = int(ch.get("array", 1))
-            ftype = _ogr_field_type(int(ch["dtype"]))
-            if arr > 1 and expand_arrays:
-                for idx in range(arr):
-                    fields.append({"name": f"{cname}_{idx}", "type": ftype})
-            elif arr > 1:
-                fields.append({"name": cname, "type": "String"})
+            if arr > 1 and not expand_arrays:
+                fields.append({"name": out_cols[0], "type": "String"})
             else:
-                fields.append({"name": cname, "type": ftype})
+                ftype = _ogr_field_type(int(ch["dtype"]))
+                for col_name in out_cols:
+                    fields.append({"name": col_name, "type": ftype})
         self.fields = fields
+        self._columns = columns
+        used = {field["name"].casefold() for field in fields}
+        self.fid_name = _unique_name("FID", used)
+        self._geom_name = _unique_name("geom", used)
 
-        geom_type = "PointZ" if z_channel else "Point"
-        geom_def = {"name": "geom", "type": geom_type}
-        if wkt1:
-            geom_def["srs"] = wkt1
-        self.geometry_fields = [geom_def]
+        if x_channel is not None and y_channel is not None:
+            geom_type = "PointZ" if z_channel else "Point"
+            geom_def = {"name": self._geom_name, "type": geom_type}
+            if srs:
+                geom_def["srs"] = srs
+            self.geometry_fields = [geom_def]
+        else:
+            self.geometry_fields = []
 
     def __iter__(self):
-        for fid, feat in enumerate(
-            iter_point_features(
-                self._db,
-                x_channel=self._x_channel,
-                y_channel=self._y_channel,
-                z_channel=self._z_channel,
-                expand_arrays=self._expand_arrays,
-            ),
-            start=1,
-        ):
-            props = {}
-            for k, v in feat["properties"].items():
-                if isinstance(v, list):
-                    props[k] = ",".join("" if item is None else str(item) for item in v)
-                else:
-                    props[k] = v
-            yield {
-                "type": "OGRFeature",
-                "id": fid,
-                "fields": props,
-                "geometry_fields": {
-                    "geom": _coords_to_wkt_point(feat["geometry"]["coordinates"])
-                },
-            }
+        if self._x_channel is not None and self._y_channel is not None:
+            for fid, feat in enumerate(
+                iter_point_features(
+                    self._db,
+                    x_channel=self._x_channel,
+                    y_channel=self._y_channel,
+                    z_channel=self._z_channel,
+                    expand_arrays=self._expand_arrays,
+                ),
+                start=1,
+            ):
+                yield {
+                    "type": "OGRFeature",
+                    "id": fid,
+                    "fields": {key: _value(value) for key, value in feat["properties"].items()},
+                    "geometry_fields": {
+                        self._geom_name: _coords_to_wkt_point(feat["geometry"]["coordinates"])
+                    },
+                }
+            return
+
+        # Non-spatial fallback when database has no declared coordinate pair.
+        fid = 0
+        cols = [field["name"] for field in self.fields]
+        integers = {field["name"] for field in self.fields if field["type"] == "Integer"}
+        for line in self._db.list_lines():
+            name = line["name"]
+            for grid in self._db._sample_grids(name):
+                frame = self._db._read_line(name, self._columns, True, xy_grid=grid)
+                for row in frame[cols].itertuples(index=False, name=None):
+                    fid += 1
+                    props = {col: _json_value(value) for col, value in zip(cols, row)}
+                    yield {
+                        "type": "OGRFeature",
+                        "id": fid,
+                        "fields": {
+                            col: int(value) if col in integers and value is not None else _value(value)
+                            for col, value in props.items()
+                        },
+                        "geometry_fields": {},
+                    }
 
 
 class Dataset(BaseDataset):
@@ -188,18 +219,33 @@ class Dataset(BaseDataset):
 
     def __init__(self, filename: str, open_options: dict | None = None):
         super().__init__()
-        opts = open_options or {}
+        opts = {key.upper(): value for key, value in (open_options or {}).items()}
         self._db = open_gdb(filename)
+        try:
+            self.layers = self._open_layers(opts)
+        except BaseException:
+            self.close()
+            raise
+
+    def _open_layers(self, opts):
         x_opt = opts.get("X_CHANNEL") or None
         y_opt = opts.get("Y_CHANNEL") or None
         z_opt = opts.get("Z_CHANNEL") or None
         expand_arrays = _parse_bool_option(opts.get("EXPAND_ARRAYS"), default=False)
 
-        x_ch, y_ch, crs = resolve_xy_channels(self._db, x_channel=x_opt, y_channel=y_opt)
-        wkt1 = crs.to_wkt1() if crs is not None else None
-        self.layers = [
-            LinesLayer(self._db, x_ch, y_ch, z_opt, wkt1),
-            PointsLayer(self._db, x_ch, y_ch, z_opt, wkt1, expand_arrays),
+        try:
+            x_ch, y_ch, crs = resolve_xy_channels(self._db, x_channel=x_opt, y_channel=y_opt)
+        except _CoordinatePairError:
+            if any(axis is not None for axis in (x_opt, y_opt, z_opt)):
+                raise
+            return [PointsLayer(self._db, None, None, None, None, expand_arrays)]
+
+        if z_opt is not None:
+            _check_axis({channel["name"]: channel for channel in self._db.list_channels()}, z_opt)
+        srs = crs.to_wkt1() if crs is not None else None
+        return [
+            LinesLayer(self._db, x_ch, y_ch, z_opt, srs),
+            PointsLayer(self._db, x_ch, y_ch, z_opt, srs, expand_arrays),
         ]
 
     def close(self):
@@ -211,8 +257,10 @@ class Dataset(BaseDataset):
 class Driver(BaseDriver):
     """GDAL RFC 76 driver registering !CBD binary .gdb databases."""
 
-    def identify(self, filename: str, first_bytes: bytes, open_flags: int, open_options: dict = {}) -> bool:
-        if first_bytes:
+    def identify(
+        self, filename: str, first_bytes: bytes, open_flags: int, open_options: dict | None = None,
+    ) -> bool:
+        if len(first_bytes) >= 4:
             return first_bytes[:4] == b"!CBD"
         if not filename or not os.path.isfile(filename):
             return False
@@ -230,5 +278,7 @@ class Driver(BaseDriver):
         open_options: dict | None = None,
     ):
         if not self.identify(filename, first_bytes, open_flags, open_options or {}):
+            return None
+        if open_flags & _OF_UPDATE:
             return None
         return Dataset(filename, open_options)

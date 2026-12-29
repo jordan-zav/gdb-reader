@@ -60,23 +60,33 @@ gdb-reader export survey.gdb survey_lines.gpkg
 gdb-reader export survey.gdb survey_points.vrt --mode points --expand-arrays
 ~~~
 
-Export targets must be new files. Run `gdb-reader export --help` for line, channel, layer, and coordinate overrides.
+Export targets must be new files. Run `gdb-reader export --help` for line, channel, layer, and coordinate overrides. Channel selection and array expansion apply to point exports. The CLI returns 2 for invalid usage and 1 for read or export failures.
 
 ## GIS and GDAL interoperability
 
 - **GeoPackage 1.2** (`to_gpkg`): pure-Python `sqlite3` writer producing OGC `GP` binary WKB geometries, `gpkg_spatial_ref_sys` with `to_wkt1()`, and exact bounding boxes readable directly in GDAL/OGR and QGIS.
 - **OGR Virtual Format** (`to_gdal_vrt`): writes a companion CSV and `.vrt` with `<LayerSRS>` set to `to_wkt1()` for direct ingestion by `ogrinfo`, `ogr2ogr`, `pyogrio`, or QGIS.
-- **Native GDAL RFC 76 Python driver** (`gdal_driver/ogr_GeosoftGDB.py`): register the format directly in `ogrinfo`, `ogr2ogr`, or QGIS without exporting first:
+- **GDAL RFC 76 Python driver** ([ogr_GeosoftGDB.py](gdal_driver/ogr_GeosoftGDB.py)): register the format directly in `ogrinfo`, `ogr2ogr`, or QGIS. Get the plugin from the source checkout or source distribution. The wheel installs the reader and CLI. Use a GDAL build with RFC 76 support and make the reader and its dependencies available to GDAL's Python interpreter. Run these commands from the source root.
 
 ~~~shell
-set GDAL_DRIVER_PATH=/path/to/gdb-reader/gdal_driver
-set PYTHONPATH=/path/to/gdb-reader
+# Linux / macOS
+export GDAL_DRIVER_PATH="$PWD/gdal_driver"
+export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 ogrinfo --formats
 ogrinfo -so survey.gdb lines
 ogr2ogr survey_lines.gpkg survey.gdb lines
 ~~~
 
-- **GeoJSON and GeoDataFrame** (`to_geojson`, `to_geodataframe`): preserves source coordinates and attaches `crs_name` / `crs_wkt` or a `pyproj.CRS`.
+~~~powershell
+# Windows PowerShell
+$env:GDAL_DRIVER_PATH = (Resolve-Path gdal_driver).Path
+$env:PYTHONPATH = (@($PWD.Path, $env:PYTHONPATH) | Where-Object { $_ }) -join [IO.Path]::PathSeparator
+ogrinfo -so survey.gdb points -oo EXPAND_ARRAYS=YES
+~~~
+
+- **GeoJSON and GeoDataFrame** (`to_geojson`, `to_geodataframe`): preserve source coordinates and attach `crs_name` / `crs_wkt` or a `pyproj.CRS`. For projected or non-WGS84 coordinates, use GeoPackage or VRT with consumers that expect RFC 7946 GeoJSON.
+
+The driver accepts `X_CHANNEL`, `Y_CHANNEL`, `Z_CHANNEL` and `EXPAND_ARRAYS` as open options. Array fields hold JSON strings by default and expand to indexed fields with `EXPAND_ARRAYS=YES`. Without a declared coordinate pair or explicit overrides, the driver exposes a non-spatial points table.
 
 CRS preservation is strict: exports never assume WGS84, never reproject coordinates silently, and never guess a CRS from coordinate magnitudes. Explicit coordinate channels receive a CRS only when they match a declared pair.
 
