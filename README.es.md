@@ -74,6 +74,10 @@ La preservación del CRS es estricta: nunca se asume WGS84, nunca se reproyecta 
 
 Consulta [Limitations](docs/LIMITATIONS.md) · [Limitaciones](docs/LIMITATIONS.es.md) y [Binary format](docs/FORMAT.md) · [Formato binario](docs/FORMAT.es.md). El lector lanza excepciones explícitas (`GdbFormatError`, `UnsupportedGdbFeatureError`) ante versiones, códecs o tipos de canal desconocidos en lugar de adivinar en silencio.
 
+## Validación clean-room y datos públicos de prueba
+
+La especificación binaria y el lector se infirieron y verificaron estrictamente mediante análisis clean-room de bases `.gdb` aerogeofísicas públicas del [Repositorio de Datos Geofísicos de Natural Resources Canada](https://geophysical-data.canada.ca/Portal/Search) (publicadas bajo la [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada)), sin inspeccionar ni descompilar software propietario. Este repositorio no redistribuye datos de terceros; quienes deseen probar o contribuir al soporte en GDAL/OGR pueden descargar archivos `.gdb` abiertos directamente desde ese portal.
+
 ## Cita y licencia
 
 Jordan Zavaleta, *GDB Reader: clean-room pure-Python Geosoft GDB (!CBD) reader*. Consulta [CITATION.cff](CITATION.cff), [CHANGELOG.md](CHANGELOG.md), [GDAL driver RFC](docs/GDAL_DRIVER_RFC.md) y [Licencia MIT](LICENSE).
