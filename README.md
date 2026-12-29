@@ -66,6 +66,16 @@ Export targets must be new files. Run `gdb-reader export --help` for line, chann
 
 - **GeoPackage 1.2** (`to_gpkg`): pure-Python `sqlite3` writer producing OGC `GP` binary WKB geometries, `gpkg_spatial_ref_sys` with `to_wkt1()`, and exact bounding boxes readable directly in GDAL/OGR and QGIS.
 - **OGR Virtual Format** (`to_gdal_vrt`): writes a companion CSV and `.vrt` with `<LayerSRS>` set to `to_wkt1()` for direct ingestion by `ogrinfo`, `ogr2ogr`, `pyogrio`, or QGIS.
+- **Native GDAL RFC 76 Python driver** (`gdal_driver/ogr_GeosoftGDB.py`): register the format directly in `ogrinfo`, `ogr2ogr`, or QGIS without exporting first:
+
+~~~shell
+set GDAL_DRIVER_PATH=/path/to/gdb-reader/gdal_driver
+set PYTHONPATH=/path/to/gdb-reader
+ogrinfo --formats
+ogrinfo -so survey.gdb lines
+ogr2ogr survey_lines.gpkg survey.gdb lines
+~~~
+
 - **GeoJSON and GeoDataFrame** (`to_geojson`, `to_geodataframe`): preserves source coordinates and attaches `crs_name` / `crs_wkt` or a `pyproj.CRS`.
 
 CRS preservation is strict: exports never assume WGS84, never reproject coordinates silently, and never guess a CRS from coordinate magnitudes. Explicit coordinate channels receive a CRS only when they match a declared pair.

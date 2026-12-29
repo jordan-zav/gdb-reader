@@ -66,6 +66,16 @@ Las rutas de salida deben ser archivos nuevos. Ejecuta `gdb-reader export --help
 
 - **GeoPackage 1.2** (`to_gpkg`): escritor en Python puro con `sqlite3` que genera geometrías WKB con cabecera binaria `GP`, tabla `gpkg_spatial_ref_sys` con `to_wkt1()` y extensiones exactas legibles directamente por GDAL/OGR y QGIS.
 - **OGR Virtual Format** (`to_gdal_vrt`): genera un CSV compañero y un `.vrt` con `<LayerSRS>` fijado con `to_wkt1()` para `ogrinfo`, `ogr2ogr`, `pyogrio` o QGIS.
+- **Driver nativo GDAL RFC 76 en Python** (`gdal_driver/ogr_GeosoftGDB.py`): registra el formato directamente en `ogrinfo`, `ogr2ogr` o QGIS sin exportar previamente:
+
+~~~shell
+set GDAL_DRIVER_PATH=/ruta/a/gdb-reader/gdal_driver
+set PYTHONPATH=/ruta/a/gdb-reader
+ogrinfo --formats
+ogrinfo -so survey.gdb lines
+ogr2ogr survey_lines.gpkg survey.gdb lines
+~~~
+
 - **GeoJSON y GeoDataFrame** (`to_geojson`, `to_geodataframe`): conserva las coordenadas nativas y adjunta `crs_name` / `crs_wkt` o un `pyproj.CRS`.
 
 La preservación del CRS es estricta: nunca se asume WGS84, nunca se reproyecta en silencio y nunca se adivina un CRS por la magnitud de las coordenadas.
