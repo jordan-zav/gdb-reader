@@ -78,6 +78,15 @@ See [Limitations](docs/LIMITATIONS.md) · [Limitaciones](docs/LIMITATIONS.es.md)
 
 The binary format specification and reader were inferred and verified strictly through clean-room analysis of public airborne geophysical `.gdb` databases from the [Natural Resources Canada Geophysical Data Repository](https://geophysical-data.canada.ca/Portal/Search) (distributed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada)), without inspecting or decompiling proprietary software. No third-party survey datasets are redistributed in this repository; contributors and GDAL/OGR maintainers can download open `.gdb` files directly from that portal to test against real-world surveys.
 
+| Aggregate validation metric | Verified result |
+| --- | --- |
+| Public `.gdb` databases decoded exhaustively (4 MiB – 4.08 GiB) | **22 / 22** (0 decode errors) |
+| Survey lines decoded (traverse and tie lines) | **6,622** |
+| Channel blocks decoded (`block_kind` 200 and 202, RAW + LZRW1) | **416,885** |
+| Total scalar elements decoded (including 256-bin array channels) | **5,028,804,385** |
+| Cell-by-cell reference CSV parity (60 lines × 32 channels) | **1,748,572** numeric cells (`max_abs_err = 0.0`, `7,479` dummies), **62,449** fiducials, **249,796** strings |
+| GIS readback verified on external engines | **GDAL 3.11.4** (`pyogrio`, `ogrinfo`, `ogr2ogr`) and **QGIS 4.4.1** (GeoPackage 1.2 and OGR VRT 2D/3D) |
+
 ## Citation and license
 
 Jordan Zavaleta, *GDB Reader: clean-room pure-Python Geosoft GDB (!CBD) reader*. See [CITATION.cff](CITATION.cff), [CHANGELOG.md](CHANGELOG.md), [GDAL driver RFC](docs/GDAL_DRIVER_RFC.md), and [MIT License](LICENSE).

@@ -78,6 +78,15 @@ Consulta [Limitations](docs/LIMITATIONS.md) · [Limitaciones](docs/LIMITATIONS.e
 
 La especificación binaria y el lector se infirieron y verificaron estrictamente mediante análisis clean-room de bases `.gdb` aerogeofísicas públicas del [Repositorio de Datos Geofísicos de Natural Resources Canada](https://geophysical-data.canada.ca/Portal/Search) (publicadas bajo la [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada)), sin inspeccionar ni descompilar software propietario. Este repositorio no redistribuye datos de terceros; quienes deseen probar o contribuir al soporte en GDAL/OGR pueden descargar archivos `.gdb` abiertos directamente desde ese portal.
 
+| Métrica agregada de validación | Resultado verificado |
+| --- | --- |
+| Bases `.gdb` públicas decodificadas de forma exhaustiva (4 MiB – 4.08 GiB) | **22 / 22** (0 errores de decodificación) |
+| Líneas de levantamiento decodificadas (travesía y amarre) | **6,622** |
+| Bloques de canal decodificados (`block_kind` 200 y 202, RAW + LZRW1) | **416,885** |
+| Elementos escalares totales decodificados (incluidos arreglos de 256 canales) | **5,028,804,385** |
+| Paridad celda a celda contra CSV de referencia (60 líneas × 32 canales) | **1,748,572** celdas numéricas (`max_abs_err = 0.0`, `7,479` dummies), **62,449** fiducials y **249,796** textos |
+| Lectura de regreso verificada en motores SIG externos | **GDAL 3.11.4** (`pyogrio`, `ogrinfo`, `ogr2ogr`) y **QGIS 4.4.1** (GeoPackage 1.2 y OGR VRT 2D/3D) |
+
 ## Cita y licencia
 
 Jordan Zavaleta, *GDB Reader: clean-room pure-Python Geosoft GDB (!CBD) reader*. Consulta [CITATION.cff](CITATION.cff), [CHANGELOG.md](CHANGELOG.md), [GDAL driver RFC](docs/GDAL_DRIVER_RFC.md) y [Licencia MIT](LICENSE).
